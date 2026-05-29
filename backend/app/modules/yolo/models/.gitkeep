@@ -1,0 +1,4 @@
+# Place the trained YOLO model file here.
+# Expected filename: yolo_violation.pt
+# The service (service.py) will automatically switch from mock to real inference
+# once this file is present at the path defined by YOLO_MODEL_PATH in .env.
