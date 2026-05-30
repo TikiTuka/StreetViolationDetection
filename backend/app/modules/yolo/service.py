@@ -1,5 +1,4 @@
 import base64
-import io
 import logging
 import os
 import random
@@ -7,12 +6,6 @@ import tempfile
 import time
 import uuid
 import xml.sax.saxutils as saxutils
-import zipfile
-from pathlib import Path, PurePosixPath
-
-# Temp dir to cache result videos keyed by result_id
-_VIDEO_CACHE_DIR = Path(tempfile.gettempdir()) / "svd_result_videos"
-_VIDEO_CACHE_DIR.mkdir(exist_ok=True)
 
 import boto3
 import httpx
@@ -86,20 +79,6 @@ def upload_video_to_r2(local_path: str, original_filename: str) -> VideoUploadRe
     return VideoUploadResponse(url=url, key=key)
 
 
-def _upload_bytes_to_r2(data: bytes, key: str, content_type: str = "video/mp4") -> str:
-    """Upload raw bytes to R2 and return public URL. Returns '' if R2 not configured."""
-    if not _r2_credentials_ok():
-        return ""
-    s = get_settings()
-    try:
-        r2 = _get_r2_client()
-        r2.put_object(Bucket=s.r2_video_bucket, Key=key, Body=data, ContentType=content_type)
-        return f"{s.r2_video_public_url.rstrip('/')}/{key}"
-    except Exception as exc:
-        logger.warning("R2 upload failed for key %s: %s", key, exc)
-        return ""
-
-
 # ── Async YOLO tracking API ────────────────────────────────────────────────
 
 def submit_track_task(video_url: str) -> TrackTaskResponse:
@@ -142,21 +121,29 @@ def get_track_status(result_id: str) -> TrackStatusResponse:
 
 def get_track_result(result_id: str) -> TrackResultResponse:
     api_url = _track_api_url()
-    logger.info("Fetching result zip for %s", result_id)
+    logger.info("Fetching result for %s", result_id)
     try:
-        resp = httpx.get(f"{api_url}/result/{result_id}", timeout=180.0)
+        resp = httpx.get(f"{api_url}/result/{result_id}", timeout=30.0)
         resp.raise_for_status()
     except httpx.HTTPStatusError as exc:
         raise HTTPException(502, f"Result API returned {exc.response.status_code}") from exc
     except httpx.RequestError as exc:
         raise HTTPException(502, f"Result API unreachable: {exc}") from exc
 
-    return _extract_zip(resp.content, result_id)
-
-
-def get_cached_video_path(result_id: str) -> Path | None:
-    p = _VIDEO_CACHE_DIR / f"{result_id}.mp4"
-    return p if p.exists() else None
+    data = resp.json()
+    violations = [
+        ViolationImage(
+            filename=url.rstrip("/").split("/")[-1],
+            image_url=url,
+        )
+        for url in data.get("violation_image_urls", [])
+    ]
+    logger.info("Result: %d violations, video=%s", len(violations), data.get("video_url", ""))
+    return TrackResultResponse(
+        result_video_url=data.get("video_url", ""),
+        violations=violations,
+        violation_count=len(violations),
+    )
 
 
 def _track_api_url() -> str:
@@ -164,62 +151,6 @@ def _track_api_url() -> str:
     if not url:
         raise HTTPException(503, "YOLO_TRACK_API_URL not configured")
     return url.rstrip("/")
-
-
-def _extract_zip(zip_bytes: bytes, result_id: str) -> TrackResultResponse:
-    violations: list[ViolationImage] = []
-    result_video_url = ""
-
-    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-        names_lower = {n.lower(): n for n in zf.namelist()}
-
-        # Read manifest to get exact file list
-        manifest_key = names_lower.get("manifest.json")
-        if manifest_key:
-            import json as _json
-            manifest = _json.loads(zf.read(manifest_key))
-            violation_filenames: list[str] = manifest.get("violation_images", [])
-        else:
-            # Fallback: scan violations/ folder
-            violation_filenames = [
-                os.path.basename(n) for n in zf.namelist()
-                if PurePosixPath(n).parts[0].lower() == "violations"
-                and n.lower().endswith(".jpg")
-            ]
-
-        # Result video: tracking.mp4 — cache to disk, served via /result/{id}/video
-        video_key = names_lower.get("tracking.mp4")
-        if video_key:
-            video_bytes = zf.read(video_key)
-            cache_path = _VIDEO_CACHE_DIR / f"{result_id}.mp4"
-            cache_path.write_bytes(video_bytes)
-            result_video_url = f"/api/detect/result/{result_id}/video"
-            logger.info("Result video cached: %s (%d bytes)", cache_path, len(video_bytes))
-
-        # Violation images from violations/ folder
-        for filename in violation_filenames:
-            zip_path_key = names_lower.get(f"violations/{filename.lower()}")
-            if zip_path_key is None:
-                # Try finding by basename match
-                zip_path_key = next(
-                    (v for k, v in names_lower.items()
-                     if os.path.basename(k) == filename.lower()),
-                    None,
-                )
-            if zip_path_key:
-                img_bytes = zf.read(zip_path_key)
-                b64 = base64.b64encode(img_bytes).decode()
-                violations.append(ViolationImage(
-                    filename=filename,
-                    image_b64=f"data:image/jpeg;base64,{b64}",
-                ))
-
-    logger.info("Extracted %d violations from zip", len(violations))
-    return TrackResultResponse(
-        result_video_url=result_video_url,
-        violations=violations,
-        violation_count=len(violations),
-    )
 
 
 # ── Legacy detection (kept for backward compat) ────────────────────────────

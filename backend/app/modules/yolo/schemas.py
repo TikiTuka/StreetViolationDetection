@@ -43,7 +43,7 @@ class TrackStatusResponse(BaseModel):
 
 class ViolationImage(BaseModel):
     filename: str
-    image_b64: str        # data:image/jpeg;base64,...
+    image_url: str        # direct public URL
 
 
 class TrackResultResponse(BaseModel):

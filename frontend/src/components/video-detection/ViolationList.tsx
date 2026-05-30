@@ -50,38 +50,36 @@ export default function ViolationList({
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden p-3">
-      <div className="mb-2 text-xs text-slate-500">
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="shrink-0 border-b border-slate-200 px-3 py-2 text-xs text-slate-500">
         <span className="font-semibold text-slate-700">{violations.length} vi phạm</span>
         {" "}phát hiện từ video
       </div>
-      <div className="grid flex-1 grid-cols-2 gap-2 overflow-auto">
+      <div className="flex-1 overflow-y-auto">
         {violations.map((v, i) => (
-          <ViolationCard key={v.filename} index={i + 1} violation={v} />
+          <ViolationRow key={v.filename} index={i + 1} violation={v} />
         ))}
       </div>
     </div>
   );
 }
 
-function ViolationCard({ index, violation: v }: { index: number; violation: ViolationImage }) {
+function ViolationRow({ index, violation: v }: { index: number; violation: ViolationImage }) {
   return (
-    <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-      <div className="relative bg-slate-900">
+    <div className="flex items-center gap-3 border-b border-slate-100 px-3 py-2 hover:bg-slate-50">
+      <div className="relative shrink-0">
         <img
-          src={v.image_b64}
+          src={v.image_url}
           alt={v.filename}
-          className="h-24 w-full object-cover"
+          className="h-16 w-24 rounded object-cover bg-slate-900"
         />
-        <span className="absolute left-1.5 top-1.5 rounded bg-black/60 px-1 py-0.5 text-[10px] font-mono text-white">
+        <span className="absolute left-1 top-1 rounded bg-black/60 px-1 py-0.5 text-[10px] font-mono text-white">
           #{index}
         </span>
       </div>
-      <div className="p-2">
-        <p className="truncate text-xs text-slate-500" title={v.filename}>
-          {v.filename}
-        </p>
-      </div>
+      <p className="flex-1 truncate text-xs text-slate-600" title={v.filename}>
+        {v.filename}
+      </p>
     </div>
   );
 }

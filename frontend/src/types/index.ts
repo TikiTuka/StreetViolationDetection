@@ -75,7 +75,7 @@ export interface TrackStatusResponse {
 
 export interface ViolationImage {
   filename: string;
-  image_b64: string;
+  image_url: string;
 }
 
 export interface TrackResultResponse {

@@ -2,7 +2,6 @@ import os
 import tempfile
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.modules.yolo.schemas import (
@@ -15,7 +14,6 @@ from app.modules.yolo.schemas import (
 from app.modules.yolo.service import (
     detect_violations_from_url,
     detect_violations_from_video,
-    get_cached_video_path,
     get_track_result,
     get_track_status,
     submit_track_task,
@@ -90,12 +88,6 @@ def fetch_track_result(result_id: str) -> TrackResultResponse:
         raise HTTPException(500, str(exc)) from exc
 
 
-@router.get("/result/{result_id}/video")
-def stream_result_video(result_id: str) -> FileResponse:
-    path = get_cached_video_path(result_id)
-    if path is None:
-        raise HTTPException(404, "Video not found. Fetch the result first.")
-    return FileResponse(path, media_type="video/mp4", filename="tracking.mp4")
 
 
 # ── Legacy endpoints ───────────────────────────────────────────────────────
