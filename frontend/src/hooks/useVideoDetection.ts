@@ -4,35 +4,34 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getTrackResult, getTrackStatus, trackVideo, uploadVideo } from "@/services/videoService";
 import type { ViolationImage } from "@/types";
 
+const POLL_INTERVAL_MS = 3000;
+
 export function useVideoDetection() {
-  // Upload phase
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // Detection phase
   const [detecting, setDetecting] = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [detectionStatus, setDetectionStatus] = useState<string | null>(null);
 
-  // Results
   const [resultVideoUrl, setResultVideoUrl] = useState<string | null>(null);
   const [resultViolations, setResultViolations] = useState<ViolationImage[]>([]);
 
-  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Holds the pending setTimeout id; cleared to cancel pending poll
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const stopPolling = useCallback(() => {
-    if (pollingRef.current !== null) {
-      clearInterval(pollingRef.current);
-      pollingRef.current = null;
+  const cancelPoll = useCallback(() => {
+    if (timeoutRef.current !== null) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
     }
   }, []);
 
-  // Clean up interval on unmount
-  useEffect(() => () => stopPolling(), [stopPolling]);
+  useEffect(() => () => cancelPoll(), [cancelPoll]);
 
   const upload = useCallback(async (file: File) => {
-    stopPolling();
+    cancelPoll();
     setUploading(true);
     setUploadError(null);
     setVideoUrl(null);
@@ -48,11 +47,11 @@ export function useVideoDetection() {
     } finally {
       setUploading(false);
     }
-  }, [stopPolling]);
+  }, [cancelPoll]);
 
   const detect = useCallback(async () => {
     if (!videoUrl) return;
-    stopPolling();
+    cancelPoll();
     setDetecting(true);
     setDetectError(null);
     setDetectionStatus(null);
@@ -71,15 +70,15 @@ export function useVideoDetection() {
       return;
     }
 
-    // Step 2: Poll status every 500ms
-    pollingRef.current = setInterval(async () => {
+    // Step 2: Poll with recursive setTimeout.
+    // Each poll fires only AFTER the previous request completes — no overlap.
+    const poll = async () => {
       try {
         const statusData = await getTrackStatus(resultId);
         setDetectionStatus(statusData.status);
 
         if (statusData.status === "ready") {
-          stopPolling();
-          // Step 3: Fetch result zip (backend extracts & uploads to R2)
+          // Step 3: Fetch result zip
           try {
             const result = await getTrackResult(resultId);
             setResultVideoUrl(result.result_video_url || null);
@@ -89,18 +88,24 @@ export function useVideoDetection() {
           } finally {
             setDetecting(false);
           }
-        } else if (statusData.status === "error") {
-          stopPolling();
-          setDetectError(statusData.message ?? "YOLO xử lý thất bại");
+        } else if (statusData.status === "processing") {
+          // Only "processing" → schedule next poll
+          timeoutRef.current = setTimeout(poll, POLL_INTERVAL_MS);
+        } else {
+          // "error", "not_found", or any unknown status → stop
+          const msg = statusData.message ?? `Task không hợp lệ (status: ${statusData.status})`;
+          setDetectError(msg);
           setDetecting(false);
         }
       } catch (err: unknown) {
-        stopPolling();
         setDetectError(err instanceof Error ? err.message : "Kiểm tra trạng thái thất bại");
         setDetecting(false);
       }
-    }, 500);
-  }, [videoUrl, stopPolling]);
+    };
+
+    // First poll after initial delay
+    timeoutRef.current = setTimeout(poll, POLL_INTERVAL_MS);
+  }, [videoUrl, cancelPoll]);
 
   return {
     videoUrl,

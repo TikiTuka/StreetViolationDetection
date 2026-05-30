@@ -67,7 +67,7 @@ export interface TrackTaskResponse {
 }
 
 export interface TrackStatusResponse {
-  status: "processing" | "ready" | "error";
+  status: "processing" | "ready" | "error" | "not_found" | string;
   result_id: string;
   violation_count?: number;
   message?: string;

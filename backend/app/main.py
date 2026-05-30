@@ -1,4 +1,5 @@
 import logging
+import logging.config
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +12,10 @@ from app.modules.map_points.router import router as map_points_router
 from app.modules.images.router import router as images_router
 from app.modules.violations.router import router as violations_router
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s:     %(name)s - %(message)s",
+)
 logger = logging.getLogger(__name__)
 settings = get_settings()
 

@@ -35,7 +35,7 @@ class TrackTaskResponse(BaseModel):
 
 
 class TrackStatusResponse(BaseModel):
-    status: str           # "processing" | "ready" | "error"
+    status: str           # "processing" | "ready" | "error" | "not_found"
     result_id: str
     violation_count: int | None = None
     message: str | None = None
